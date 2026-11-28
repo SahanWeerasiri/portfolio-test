@@ -8,22 +8,15 @@ import {
   Terminal,
   Swords,
   Gamepad2,
-  FileText,
   Flame,
-  Shield,
-  Activity,
-  Cpu,
-  Coffee,
   Globe,
+  Coffee,
+  Activity,
 } from "lucide-react";
 
 export default function HeroSection() {
   const { addXp, triggerSecretFound, quests } = useGame();
-  const [globalStats, setGlobalStats] = useState<{
-    visitors: number;
-    quests_completed: number;
-    bugs_slashed: number;
-  }>({
+  const [globalStats, setGlobalStats] = useState({
     visitors: 1337,
     quests_completed: 420,
     bugs_slashed: 2048,
@@ -32,19 +25,25 @@ export default function HeroSection() {
   const [secretClicked, setSecretClicked] = useState(false);
 
   useEffect(() => {
-    // Fetch live global stats from database
-    fetch("/api/stats")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.stats) {
-          setGlobalStats({
-            visitors: data.stats.visitors || 1337,
-            quests_completed: data.stats.quests_completed || 420,
-            bugs_slashed: data.stats.bugs_slashed || 2048,
-          });
+    // Client-side static stats storage
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("portfolio_hero_stats");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          const nextCount = (parsed.visitors || 1337) + 1;
+          const updated = { ...parsed, visitors: nextCount };
+          setGlobalStats(updated);
+          localStorage.setItem("portfolio_hero_stats", JSON.stringify(updated));
+        } catch {
+          // fallback safe
         }
-      })
-      .catch((err) => console.error("Stats fetch error:", err));
+      } else {
+        const initial = { visitors: 1338, quests_completed: 420, bugs_slashed: 2048 };
+        setGlobalStats(initial);
+        localStorage.setItem("portfolio_hero_stats", JSON.stringify(initial));
+      }
+    }
   }, []);
 
   const handleSecretRune = () => {
@@ -84,7 +83,7 @@ export default function HeroSection() {
           </div>
 
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-            Welcome to my interactive domain. I transmute complex systems into resilient, high-speed digital products. Specializing in Next.js, distributed backends, TypeScript spells, and modern database alchemy.
+            Welcome to my interactive domain. I transmute complex systems into resilient, high-speed digital products. Specializing in Next.js, distributed frontends, TypeScript spells, and modern web alchemy.
           </p>
 
           {/* Action Quests CTA Buttons */}

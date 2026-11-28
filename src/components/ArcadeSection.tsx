@@ -3,25 +3,35 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useGame } from "@/context/GameContext";
 import { sound } from "@/lib/sound";
-import { LeaderboardEntry } from "@/lib/db";
 import {
   Gamepad2,
   Trophy,
-  ShieldAlert,
   Play,
   RotateCcw,
-  Sparkles,
-  Zap,
-  Flame,
-  Award,
 } from "lucide-react";
+
+export interface LeaderboardEntry {
+  id: number;
+  name: string;
+  score: number;
+  wave: number;
+  class_name: string;
+  created_at: string;
+}
+
+const INITIAL_LEADERBOARD: LeaderboardEntry[] = [
+  { id: 1, name: "ByteKnight", score: 1850, wave: 7, class_name: "Frontend Paladin", created_at: "Nov 20, 2026" },
+  { id: 2, name: "PixelMage", score: 1420, wave: 5, class_name: "Fullstack Mage", created_at: "Nov 22, 2026" },
+  { id: 3, name: "NullPointer", score: 980, wave: 4, class_name: "Cyber Alchemist", created_at: "Nov 24, 2026" },
+  { id: 4, name: "TerminalRogue", score: 650, wave: 3, class_name: "DevOps Ranger", created_at: "Nov 26, 2026" },
+];
 
 interface BugEntity {
   id: number;
   name: string;
   icon: string;
-  x: number; // percentage 5% to 85%
-  y: number; // percentage 0% to 100%
+  x: number;
+  y: number;
   speed: number;
   points: number;
   isPowerup?: boolean;
@@ -39,8 +49,7 @@ export default function ArcadeSection() {
   const { heroClass, completeMiniGameQuest, addXp } = useGame();
 
   // Leaderboard state
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [loadingBoard, setLoadingBoard] = useState(true);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(INITIAL_LEADERBOARD);
 
   // Game state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -58,24 +67,22 @@ export default function ArcadeSection() {
   const lastSpawnTime = useRef<number>(0);
   const nextBugId = useRef<number>(1);
 
-  const fetchLeaderboard = useCallback(async () => {
-    try {
-      setLoadingBoard(true);
-      const res = await fetch("/api/leaderboard");
-      const data = await res.json();
-      if (data.success && data.leaderboard) {
-        setLeaderboard(data.leaderboard);
+  // Load leaderboard from localStorage
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("bug_slasher_leaderboard");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setLeaderboard(parsed);
+          }
+        } catch {
+          // ignore
+        }
       }
-    } catch (err) {
-      console.error("Failed to fetch leaderboard:", err);
-    } finally {
-      setLoadingBoard(false);
     }
   }, []);
-
-  useEffect(() => {
-    fetchLeaderboard();
-  }, [fetchLeaderboard]);
 
   const startGame = () => {
     sound.playClick();
@@ -192,30 +199,28 @@ export default function ArcadeSection() {
     }
   }, [gameOver, score, completeMiniGameQuest, addXp]);
 
-  const handleSubmitScore = async (e: React.FormEvent) => {
+  const handleSubmitScore = (e: React.FormEvent) => {
     e.preventDefault();
     if (!playerName.trim()) return;
 
-    try {
-      sound.playCoin();
-      const res = await fetch("/api/leaderboard", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: playerName.trim(),
-          score,
-          wave,
-          class_name: heroClass,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setSubmitted(true);
-        fetchLeaderboard();
-      }
-    } catch (err) {
-      console.error("Score submission error:", err);
+    sound.playCoin();
+    const newEntry: LeaderboardEntry = {
+      id: Date.now(),
+      name: playerName.trim().slice(0, 20),
+      score,
+      wave,
+      class_name: heroClass,
+      created_at: "Today",
+    };
+
+    const updated = [...leaderboard, newEntry].sort((a, b) => b.score - a.score).slice(0, 10);
+    setLeaderboard(updated);
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem("bug_slasher_leaderboard", JSON.stringify(updated));
     }
+
+    setSubmitted(true);
   };
 
   return (
@@ -299,7 +304,7 @@ export default function ArcadeSection() {
                 {!submitted ? (
                   <form onSubmit={handleSubmitScore} className="mt-4 w-full max-w-xs space-y-3 font-mono text-xs">
                     <label className="block text-[11px] text-slate-400">
-                      Submit to High Score Database:
+                      Submit to Hall of Fame:
                     </label>
                     <input
                       type="text"
@@ -319,7 +324,7 @@ export default function ArcadeSection() {
                   </form>
                 ) : (
                   <div className="text-emerald-400 text-xs font-mono my-3 font-bold">
-                    ✓ Score inscribed into Leaderboard database!
+                    ✓ Score inscribed into Leaderboard!
                   </div>
                 )}
 
@@ -376,57 +381,47 @@ export default function ArcadeSection() {
             <div className="flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
               <h3 className="font-mono font-bold text-sm text-white">
-                HALL OF FAME (DATABASE)
+                HALL OF FAME
               </h3>
             </div>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-              TOP SCORES
+              CHAMPIONS
             </span>
           </div>
 
-          {loadingBoard ? (
-            <div className="text-center py-8 font-mono text-xs text-slate-500">
-              Reading leaderboard from SQLite...
-            </div>
-          ) : leaderboard.length === 0 ? (
-            <div className="text-center py-8 font-mono text-xs text-slate-500">
-              No scores yet recorded. Be the first champion!
-            </div>
-          ) : (
-            <div className="space-y-2 font-mono text-xs">
-              {leaderboard.map((entry, index) => (
-                <div
-                  key={entry.id}
-                  className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 transition-all ${
-                    index === 0
-                      ? "bg-amber-500/10 border-amber-500/40 text-amber-300"
-                      : index === 1
-                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                      : index === 2
-                      ? "bg-amber-900/20 border-amber-800/40 text-amber-200/90"
-                      : "bg-slate-950/40 border-slate-800/80 text-slate-400"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="w-5 text-center font-bold">
-                      {index === 0 ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : `#${index + 1}`}
-                    </span>
-                    <div className="truncate">
-                      <div className="font-bold truncate text-white">{entry.name}</div>
-                      <div className="text-[10px] text-slate-500 truncate">
-                        {entry.class_name} • Wave {entry.wave}
-                      </div>
+          <div className="space-y-2 font-mono text-xs">
+            {leaderboard.map((entry, index) => (
+              <div
+                key={entry.id}
+                className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 transition-all ${
+                  index === 0
+                    ? "bg-amber-500/10 border-amber-500/40 text-amber-300"
+                    : index === 1
+                    ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                    : index === 2
+                    ? "bg-amber-900/20 border-amber-800/40 text-amber-200/90"
+                    : "bg-slate-950/40 border-slate-800/80 text-slate-400"
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <span className="w-5 text-center font-bold">
+                    {index === 0 ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : `#${index + 1}`}
+                  </span>
+                  <div className="truncate">
+                    <div className="font-bold truncate text-white">{entry.name}</div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {entry.class_name} • Wave {entry.wave}
                     </div>
                   </div>
-
-                  <div className="text-right flex-shrink-0">
-                    <div className="font-black text-amber-400">{entry.score.toLocaleString()}</div>
-                    <div className="text-[9px] text-slate-500">PTS</div>
-                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                <div className="text-right flex-shrink-0">
+                  <div className="font-black text-amber-400">{entry.score.toLocaleString()}</div>
+                  <div className="text-[9px] text-slate-500">PTS</div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>

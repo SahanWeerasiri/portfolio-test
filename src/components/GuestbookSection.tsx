@@ -3,23 +3,58 @@
 import React, { useState, useEffect } from "react";
 import { useGame } from "@/context/GameContext";
 import { sound } from "@/lib/sound";
-import { GuestbookEntry } from "@/lib/db";
 import {
   Sparkles,
   Send,
   Heart,
-  MessageSquare,
-  Shield,
-  UserCheck,
   RefreshCw,
 } from "lucide-react";
+
+export interface GuestbookEntry {
+  id: number;
+  name: string;
+  role: string;
+  message: string;
+  avatar: string;
+  likes: number;
+  created_at: string;
+}
+
+const INITIAL_GUESTBOOK_ENTRIES: GuestbookEntry[] = [
+  {
+    id: 1,
+    name: "Sarah Jenkins",
+    role: "Senior Tech Lead",
+    message: "Inspected the architecture dungeon. Impressive spellcraft and clean code!",
+    avatar: "🛡️",
+    likes: 12,
+    created_at: "Nov 20, 2026",
+  },
+  {
+    id: 2,
+    name: "Elena Rostova",
+    role: "AI Researcher",
+    message: "The interactive skill tree is legendary! Awesome projects and super responsive.",
+    avatar: "⚡",
+    likes: 8,
+    created_at: "Nov 22, 2026",
+  },
+  {
+    id: 3,
+    name: "Marcus Cole",
+    role: "Guild Master (Recruiter)",
+    message: "Sent a raven for a Full-Stack quest raid! Let's connect soon.",
+    avatar: "🏹",
+    likes: 15,
+    created_at: "Nov 25, 2026",
+  },
+];
 
 const AVATAR_OPTIONS = ["🧙‍♂️", "🛡️", "🏹", "⚡", "🧝", "🤖", "🐉", "🗡️", "👾", "☕"];
 
 export default function GuestbookSection() {
   const { completeGuestbookQuest, addXp } = useGame();
-  const [entries, setEntries] = useState<GuestbookEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [entries, setEntries] = useState<GuestbookEntry[]>(INITIAL_GUESTBOOK_ENTRIES);
   const [submitting, setSubmitting] = useState(false);
   const [likedMap, setLikedMap] = useState<Record<number, boolean>>({});
 
@@ -30,75 +65,91 @@ export default function GuestbookSection() {
   const [avatar, setAvatar] = useState("🧙‍♂️");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const fetchEntries = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch("/api/guestbook");
-      const data = await res.json();
-      if (data.success && data.entries) {
-        setEntries(data.entries);
+  // Load from localStorage on client mount
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("adventurer_guestbook_entries");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setEntries(parsed);
+          }
+        } catch {
+          // ignore parsing error
+        }
       }
-    } catch (err) {
-      console.error("Failed to fetch guestbook:", err);
-    } finally {
-      setLoading(false);
+      const storedLikes = localStorage.getItem("adventurer_guestbook_likes");
+      if (storedLikes) {
+        try {
+          setLikedMap(JSON.parse(storedLikes));
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, []);
+
+  const handleResetLog = () => {
+    sound.playClick();
+    setEntries(INITIAL_GUESTBOOK_ENTRIES);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("adventurer_guestbook_entries", JSON.stringify(INITIAL_GUESTBOOK_ENTRIES));
     }
   };
 
-  useEffect(() => {
-    fetchEntries();
-  }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !message.trim()) {
       setErrorMsg("Please provide your name and a message.");
       return;
     }
 
-    try {
-      setSubmitting(true);
-      setErrorMsg(null);
-      const res = await fetch("/api/guestbook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, role, message, avatar }),
-      });
+    setSubmitting(true);
+    setErrorMsg(null);
 
-      const data = await res.json();
-      if (data.success && data.entry) {
-        sound.playCoin();
-        setEntries((prev) => [data.entry, ...prev]);
-        setMessage("");
-        completeGuestbookQuest();
-        addXp(30, "Inscribed your mark into the database");
-      } else {
-        setErrorMsg(data.error || "Failed to save entry");
-      }
-    } catch (err) {
-      console.error("Guestbook submission error:", err);
-      setErrorMsg("Database connection interrupted");
-    } finally {
-      setSubmitting(false);
+    const newEntry: GuestbookEntry = {
+      id: Date.now(),
+      name: name.trim().slice(0, 50),
+      role: (role.trim() || "Novice Adventurer").slice(0, 50),
+      message: message.trim().slice(0, 300),
+      avatar,
+      likes: 0,
+      created_at: "Just now",
+    };
+
+    const updated = [newEntry, ...entries];
+    setEntries(updated);
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem("adventurer_guestbook_entries", JSON.stringify(updated));
     }
+
+    sound.playCoin();
+    setMessage("");
+    completeGuestbookQuest();
+    addXp(30, "Inscribed your mark into the adventurer's log");
+    setSubmitting(false);
   };
 
-  const handleLike = async (entryId: number) => {
+  const handleLike = (entryId: number) => {
     if (likedMap[entryId]) return;
     sound.playClick();
 
-    // Optimistic UI update
-    setLikedMap((prev) => ({ ...prev, [entryId]: true }));
-    setEntries((prev) =>
-      prev.map((e) => (e.id === entryId ? { ...e, likes: e.likes + 1 } : e))
-    );
+    const updatedLikes = { ...likedMap, [entryId]: true };
+    setLikedMap(updatedLikes);
 
-    try {
-      await fetch(`/api/guestbook/${entryId}/like`, { method: "POST" });
-      addXp(5, "Cheered a fellow traveler");
-    } catch (err) {
-      console.error("Error liking entry:", err);
+    const updatedEntries = entries.map((e) =>
+      e.id === entryId ? { ...e, likes: e.likes + 1 } : e
+    );
+    setEntries(updatedEntries);
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem("adventurer_guestbook_entries", JSON.stringify(updatedEntries));
+      localStorage.setItem("adventurer_guestbook_likes", JSON.stringify(updatedLikes));
     }
+
+    addXp(5, "Cheered a fellow traveler");
   };
 
   return (
@@ -108,25 +159,23 @@ export default function GuestbookSection() {
         <div>
           <div className="text-xs font-mono text-amber-400 font-bold uppercase tracking-widest flex items-center gap-1.5 mb-1">
             <Sparkles className="w-4 h-4" />
-            <span>SQLITE DATABASE ADVENTURER LOG</span>
+            <span>ADVENTURER&apos;S CHRONICLE SCROLL</span>
           </div>
           <h2 className="text-3xl font-black font-mono tracking-tight text-white">
             ADVENTURER&apos;S <span className="text-amber-400">LOGBOOK</span>
           </h2>
           <p className="text-slate-400 text-sm mt-1 max-w-xl">
-            Inscribe your name and thoughts into the persistent database scroll. Completing this grants +120 XP and completes the quest!
+            Inscribe your name and thoughts into the chronicle scroll. Completing this grants +120 XP and completes the quest!
           </p>
         </div>
 
         <button
-          onClick={() => {
-            sound.playClick();
-            fetchEntries();
-          }}
+          onClick={handleResetLog}
           className="self-start md:self-auto px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white font-mono text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+          title="Reset to initial entries"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh Database</span>
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Reset Log</span>
         </button>
       </div>
 
@@ -140,7 +189,7 @@ export default function GuestbookSection() {
                 Inscribe Your Mark
               </h3>
               <p className="text-[11px] font-mono text-slate-400">
-                Saved directly to local SQLite database table
+                Stored in client-side adventurer journal
               </p>
             </div>
           </div>
@@ -241,11 +290,7 @@ export default function GuestbookSection() {
 
         {/* Entries Column (7 cols) */}
         <div className="lg:col-span-7 space-y-3">
-          {loading ? (
-            <div className="p-8 text-center font-mono text-xs text-slate-500 border border-slate-800 rounded-xl bg-slate-900/40">
-              Summoning records from SQLite database...
-            </div>
-          ) : entries.length === 0 ? (
+          {entries.length === 0 ? (
             <div className="p-8 text-center font-mono text-xs text-slate-500 border border-slate-800 rounded-xl bg-slate-900/40">
               The scroll is blank. Be the first hero to inscribe your name!
             </div>
@@ -294,13 +339,7 @@ export default function GuestbookSection() {
                   </p>
 
                   <div className="text-[10px] font-mono text-slate-500">
-                    {new Date(entry.created_at).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {entry.created_at}
                   </div>
                 </div>
               </div>
